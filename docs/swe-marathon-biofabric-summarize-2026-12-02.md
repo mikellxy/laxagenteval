@@ -7,13 +7,16 @@
 ## 模型和上下文窗口
 以下评测均使用 laxagentcore 配合 deepseek-v4.1-flash 模型，上下文窗口阈值设置为 400K 而不是 1M (保证推理工作在 smart zone)，上下文占用达到阈值 90% 时触发压缩。
 
+## 核心结论
+* 截断压缩未通过评分。 截断后，Agent 重读了已查过的源码，还一度找错路径。
+* 混合压缩(优先本地裁剪、llm摘要兜底)通过评分，保留原始推理链更久代价是更多上下文随请求反复发送，本轮总 token 比摘要压缩高 35.9%。
+* 摘要压缩在现有样本中综合表现最好。 在两次通过评分的运行中，它用的轮次和总 token 都更少。
+* 受评测额度限制，样本仍少，保留原始推理链的收益还需扩大样本验证。
+* 另外需要注意的是，由于本case总体token消耗量大，llm摘要的token消耗占比较低，对于中短程任务llm摘要的token消耗也不容忽视。
+
 ## `summarize` 压缩策略的解题与评分
 
 当估算的输入 token 超过配置上下文上限(400K)的 90% 时，`summarize` 会在约 10% 的窗口预算内保留最近的完整交互，工具调用和返回一起保留。模型把更早的历史整理成包含目标、已完成工作、发现和下一步的结构化摘要，再将原始用户指令、摘要和近期消息一起交给 agent 续跑。
-
-官方 verifier 的 **408 项测试全部通过**，其中 20 项为隐藏测试。评分于北京时间 2026 年 12 月 2 日 11:03:52 完成。[判题日志](../.local/artifacts/cd5aa5ee96a64861be71a00a9a91130a/verifier.log)
-
-评测批次 ID 为 `8d1f6dc4b0f241a7a3e0e44b5ce8a91a`，对应 laxagentcore `session_id=100`、`task_id=98`。
 
 ### 评测明细
 
@@ -41,10 +44,6 @@ Marathon verifier 将报告保存为 `metrics.json`。以下 JSON 与 `laxagente
 ## `truncated` 压缩策略的解题与评分
 
 当估算的输入 token 超过配置上下文上限的 90% 时，`truncate` 在约 10% 的窗口预算内保留最近的完整交互。更早的历史只保留原始用户指令，并加上截断提示。这一步无需调用模型生成摘要。
-
-Agent 完成解题，自测 **388 项全部通过**。官方 verifier 额外运行了 20 项隐藏测试，其中 4 项失败，最终 **404/408 通过，reward = 0**。评分于北京时间 2026 年 12 月 2 日 13:13:11 完成。[判题日志](../.local/artifacts/e4fcba09ae3b41e0940017f4525be27a/verifier.log)
-
-评测批次 ID 为 `2a295ecc40b04c418eae1a1d72b89f5c`，对应 laxagentcore `session_id=101`、`task_id=99`。[Langfuse 实验记录](http://localhost:3000/project/cmwvworht0009p52pryias7wx/experiments/results?baseline=01fc6db25a1d4db4b7f159dc74add60c)
 
 ### 评测明细
 
@@ -79,11 +78,7 @@ Agent 完成解题，自测 **388 项全部通过**。官方 verifier 额外运�
 
 ## `hybrid` 混合压缩策略的解题与评分
 
-当估算的输入 token 达到上下文上限的 90% 时，`hybrid` 先把较早的工具结果替换成包含执行状态和调用 ID 的短记录，保留工具调用及 `reasoning`。近期完整交互通常保留在约 10% 的窗口预算内，最新一轮完整工具交互即使超出这个预算也会保留。模型可通过 `read_artifact` 取回被裁剪的原始结果。裁剪后若仍达到窗口上限的 70%，core 会在同一轮用裁剪前的原始消息生成结构化摘要，再连同原始用户指令和近期消息继续解题。[core 混合压缩实现](../../laxagentcore/src/laxagentcore/agent/node.py#L87) · [历史切分逻辑](../../laxagentcore/src/laxagentcore/agent/compression.py#L30)
-
-官方 verifier 的 **409 项测试全部通过**，其中 20 项为隐藏测试。上一轮混合压缩失败的 6 个隐藏 EDA 用例本次均通过。本轮补丁在 Rust 布局内部交换 shadow link 的两个端点，导出 EDA 时还原成 Java 的端点顺序。评分于北京时间 2026 年 12 月 3 日 02:11:48 完成。[判题日志](../.local/artifacts/56f1919da3a84fe295b2d47d16d34765/verifier.log#L410) · [EDA 导出补丁](../.local/artifacts/56f1919da3a84fe295b2d47d16d34765/workspace.patch#L10595)
-
-评测批次 ID 为 `daa5078b25a941029ffe39a6bc0e1136`，对应 laxagentcore `session_id=104`、`task_id=102`。[评测详情](http://127.0.0.1:8010/experiments/daa5078b25a941029ffe39a6bc0e1136) · [Langfuse 实验记录](http://localhost:3000/project/cmwvworht0009p52pryias7wx/experiments/results?baseline=73747fa4f9df4b759d83103534a35e14)
+当估算的输入 token 达到上下文上限的 90% 时，`hybrid` 先把较早的工具结果替换成包含执行状态和调用 ID 的短记录，保留工具调用及 `reasoning`。近期完整交互通常保留在约 10% 的窗口预算内，最新一轮完整工具交互即使超出这个预算也会保留。模型可通过 `read_artifact` 取回被裁剪的原始结果。裁剪后若仍达到窗口上限的 70%，core 会在同一轮用裁剪前的原始消息生成结构化摘要，再连同原始用户指令和近期消息继续解题。
 
 ### 评测明细
 
