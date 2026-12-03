@@ -1,0 +1,6 @@
+/.local/
+/.idea/
+/.venv/
+/config/config.*.json
+__pycache__/
+*.py[cod]

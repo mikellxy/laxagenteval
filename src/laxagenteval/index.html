@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>录入评测 Case · laxagenteval</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #172533;
+      background: #f4f6f9;
+      line-height: 1.55;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    header { border-bottom: 1px solid #dce3ec; background: #fff; }
+    .container { width: min(100% - 2rem, 42rem); margin-inline: auto; }
+    header .container { padding-block: .9rem; font-weight: 650; }
+    main { padding-block: clamp(2rem, 8vw, 4.5rem); }
+    h1 { margin: 0 0 1.5rem; font-size: clamp(1.55rem, 5vw, 2rem); }
+    form {
+      display: grid;
+      gap: 1.25rem;
+      padding: clamp(1rem, 5vw, 1.75rem);
+      border: 1px solid #dce3ec;
+      border-radius: .8rem;
+      background: #fff;
+    }
+    label { display: block; margin-bottom: .4rem; font-weight: 650; }
+    input, select, button { font: inherit; }
+    input, select {
+      width: 100%;
+      min-height: 2.75rem;
+      padding: .5rem .65rem;
+      color: inherit;
+      border: 1px solid #aebbc9;
+      border-radius: .4rem;
+      background: #fff;
+    }
+    input, code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    :is(input, select, button):focus-visible { outline: 3px solid #578bf3; outline-offset: 2px; }
+    [aria-invalid="true"] { border-color: #b82b39; }
+    .hint { margin: .4rem 0 0; color: #4b5b6d; font-size: .9rem; }
+    button {
+      justify-self: start;
+      min-height: 2.75rem;
+      padding: .5rem 1rem;
+      border: 0;
+      border-radius: .4rem;
+      background: #244eb0;
+      color: #fff;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: #193b90; }
+    button:disabled { background: #e0e5ec; color: #475668; cursor: default; }
+    .feedback:empty { display: none; }
+    .feedback { margin: 0; padding: .7rem .85rem; border-radius: .4rem; overflow-wrap: anywhere; }
+    .feedback[data-kind="error"] { color: #841625; background: #fff0f1; }
+    .feedback[data-kind="success"] { color: #16533a; background: #e8f7ef; }
+    dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .2rem .8rem; margin: .5rem 0 0; }
+    dd { margin: 0; }
+  </style>
+</head>
+<body>
+  <header><div class="container">laxagenteval · <a href="/experiments">批量评测</a></div></header>
+  <main class="container">
+    <h1>录入评测 Case</h1>
+    <form id="case-form">
+      <div>
+        <label for="case-type">Case 类型</label>
+        <select id="case-type" name="type" required aria-controls="swe-bench-fields">
+          <option value="">选择类型</option>
+          <option value="swe-bench">SWE-bench</option>
+          <option value="swe-marathon">SWE-Marathon</option>
+        </select>
+      </div>
+      <div id="swe-bench-fields" hidden>
+        <label for="instance-id">Case ID</label>
+        <input id="instance-id" name="instance_id" type="text" maxlength="128"
+          placeholder="sympy__sympy-20590" autocomplete="off" autocapitalize="none"
+          spellcheck="false" aria-describedby="instance-hint" disabled>
+        <p id="instance-hint" class="hint">填写 SWE-bench Verified 的 instance_id。</p>
+      </div>
+      <button type="submit" disabled>录入 Case</button>
+      <div class="feedback" id="result" role="status" aria-live="polite"></div>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById("case-form");
+    const type = document.getElementById("case-type");
+    const fields = document.getElementById("swe-bench-fields");
+    const instance = document.getElementById("instance-id");
+    const hint = document.getElementById("instance-hint");
+    const button = form.querySelector("button");
+    const result = document.getElementById("result");
+
+    function updateFields() {
+      const selected = Boolean(type.value);
+      const marathon = type.value === "swe-marathon";
+      instance.placeholder = marathon ? "biofabric-rust-rewrite" : "sympy__sympy-20590";
+      hint.textContent = marathon ? "填写 SWE-Marathon 任务目录名。" : "填写 SWE-bench Verified 的 instance_id。";
+      fields.hidden = !selected;
+      instance.disabled = !selected;
+      instance.required = selected;
+      button.disabled = !selected;
+    }
+
+    function clearFeedback() {
+      result.replaceChildren();
+      instance.removeAttribute("aria-invalid");
+    }
+
+    function showError(message) {
+      result.dataset.kind = "error";
+      result.textContent = message;
+    }
+
+    function showSaved(data) {
+      result.dataset.kind = "success";
+      result.textContent = "已录入 " + data.instance_id;
+      const details = document.createElement("dl");
+      for (const [label, value] of [["Dataset", data.dataset_name], ["Item ID", data.item_id]]) {
+        const term = document.createElement("dt");
+        const description = document.createElement("dd");
+        const code = document.createElement("code");
+        term.textContent = label;
+        code.textContent = value;
+        description.append(code);
+        details.append(term, description);
+      }
+      result.append(details);
+    }
+
+    type.addEventListener("change", () => {
+      clearFeedback();
+      updateFields();
+    });
+    instance.addEventListener("input", clearFeedback);
+    updateFields();
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      clearFeedback();
+      const payload = {type: type.value, instance_id: instance.value.trim()};
+      button.disabled = true;
+      type.disabled = true;
+      instance.disabled = true;
+      button.textContent = "正在录入…";
+
+      try {
+        const response = await fetch("/api/cases", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(payload),
+        });
+        const data = await response.json();
+        if (response.ok) {
+          showSaved(data);
+        } else {
+          showError(data.detail?.message ?? "录入失败。请稍后重试。");
+          if (response.status === 404 || response.status === 422) {
+            instance.setAttribute("aria-invalid", "true");
+          }
+        }
+      } catch {
+        showError("无法连接录入服务。请稍后重试。");
+      } finally {
+        type.disabled = false;
+        button.textContent = "录入 Case";
+        updateFields();
+        if (instance.hasAttribute("aria-invalid")) instance.focus();
+      }
+    });
+  </script>
+</body>
+</html>

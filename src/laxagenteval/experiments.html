@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>批量评测 · laxagenteval</title>
+  <style>
+    :root { font: 15px/1.5 system-ui, "PingFang SC", sans-serif; color: #172533; background: #f4f6f9; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { padding: .95rem 0; background: white; border-bottom: 1px solid #dce3ec; }
+    .wrap { width: min(74rem, 100% - 2rem); margin: auto; }
+    nav { display: flex; gap: 1.4rem; }
+    main { padding-block: 2rem 4rem; }
+    h1 { margin-top: 0; }
+    h2 { margin: 0 0 1rem; font-size: 1.12rem; }
+    section { padding: 1.3rem; margin-bottom: 1.2rem; background: #fff; border: 1px solid #dce3ec; border-radius: .65rem; }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; }
+    label { display: block; font-weight: 600; }
+    input, select, textarea, button { font: inherit; }
+    input:not([type=checkbox]), select, textarea { width: 100%; margin-top: .35rem; padding: .55rem .7rem; border: 1px solid #adb9c8; border-radius: .35rem; color: inherit; background: white; }
+    textarea { display: block; resize: vertical; }
+    button { border: 0; padding: .52rem .8rem; border-radius: .35rem; background: #244eb0; color: white; cursor: pointer; }
+    button:disabled { background: #e1e6ee; color: #536274; cursor: default; }
+    a { color: #244eb0; }
+    details { margin: 1rem 0; border: 1px solid #dce3ec; border-radius: .35rem; padding: .7rem; }
+    summary { cursor: pointer; }
+    .options { max-height: 13rem; overflow: auto; margin: .4rem 0; }
+    .options label { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .3rem 0; font-weight: 400; }
+    .case-id { overflow-wrap: anywhere; }
+    .case-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+    .case-actions button:not(:disabled) { background: #e9eef9; color: #21448f; }
+    .difficulty { border-radius: .3rem; padding: .05rem .4rem; font-size: .8rem; font-weight: 600; }
+    .difficulty-easy { background: #e5f5eb; color: #185736; }
+    .difficulty-medium { background: #fff3d4; color: #6c4b00; }
+    .difficulty-hard { background: #fde8eb; color: #8b2533; }
+    .scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; border-bottom: 1px solid #e1e6ee; padding: .62rem .48rem; vertical-align: top; }
+    th { color: #4b5b6d; white-space: nowrap; }
+    td { overflow-wrap: anywhere; }
+    .nowrap { white-space: nowrap; }
+    .small { color: #4b5b6d; font-size: .88rem; }
+    .error { color: #8b2533; }
+    .ok { color: #185736; }
+    .status:empty { display: none; }
+    .status { margin: .65rem 0 0; }
+    .heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .7rem; }
+    #detail-name, #detail-description { overflow-wrap: anywhere; }
+    #detail-description { white-space: pre-wrap; }
+    #rounds { padding-left: 1.3rem; }
+    [hidden] { display: none !important; }
+    @media (max-width: 42rem) { .fields { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="wrap" aria-label="导航">
+      <strong>laxagenteval</strong><a href="/">Case 录入</a><a href="/experiments">批量评测</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <h1 id="page-title">批量评测</h1>
+    <div id="batch-list" hidden>
+      <section>
+        <h2>提交评测批次</h2>
+        <form id="new-batch">
+          <div class="fields">
+            <div><label for="batch-name">评测名称</label><input type="text" id="batch-name" name="name"></div>
+            <div><label for="batch-description">评测描述</label><textarea id="batch-description" name="description" rows="2"></textarea></div>
+            <div><label for="datasets">Dataset</label><select id="datasets" required><option value="">选择 Dataset</option></select></div>
+            <div><label for="base-url">laxagentcore API 地址</label><input type="url" id="base-url" value="http://127.0.0.1:8728" required></div>
+          </div>
+          <details id="case-picker" hidden>
+            <summary id="selection">选择 Dataset Item</summary>
+            <input id="case-search" type="search" placeholder="搜索 Case ID" aria-label="搜索 Case ID">
+            <div class="case-actions">
+              <button type="button" id="toggle-all" title="切换整个 Dataset 的选择">全选</button>
+              <button type="button" id="toggle-visible" hidden>全选筛选结果</button>
+            </div>
+            <div class="options" id="case-options"></div>
+          </details>
+          <button type="submit" id="submit" disabled>提交评测</button>
+          <p id="form-status" class="status" role="status"></p>
+        </form>
+      </section>
+      <section>
+        <h2>评测批次</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>批次</th><th>Dataset</th><th>状态</th><th>已评分 / 总数</th><th>创建时间</th><th>操作</th></tr></thead>
+          <tbody id="batch-rows"></tbody>
+        </table></div>
+      </section>
+    </div>
+    <div id="batch-detail" hidden>
+      <section>
+        <div class="heading"><h2 id="detail-name">批次详情</h2><span id="detail-action"></span></div>
+        <p id="detail-meta" class="small"></p>
+        <p id="detail-description" hidden></p>
+        <ul id="rounds"></ul>
+      </section>
+      <section>
+        <h2>Case 执行结果</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>Case</th><th>状态 / 阶段</th><th>Score</th><th>轮次</th><th>Session / Task</th><th>执行记录</th></tr></thead>
+          <tbody id="item-rows"></tbody>
+        </table></div>
+      </section>
+    </div>
+    <p id="page-status" class="status error" role="status"></p>
+  </main>
+  <script>
+    const el = id => document.getElementById(id);
+    const stateName = {
+      pending: "待开始", running: "运行中", failed: "执行异常",
+      part_completed: "部分完成", completed: "已完成",
+    };
+    const stageName = {
+      pending: "等待开始", queued: "排队", prepare: "读取 Case",
+      building_image: "构建镜像", starting_container: "启动容器", creating_session: "创建 Session",
+      creating_task: "创建 Task", running_agent: "Agent 执行",
+      exporting_patch: "导出补丁", grading: "Harness 评分", publishing_grade: "上报评分", done: "已评分",
+    };
+    const match = location.pathname.match(/^\/experiments\/([^/]+)\/?$/);
+    const detailId = match ? decodeURIComponent(match[1]) : null;
+    const starting = new Set();
+    const selected = new Set();
+    let cases = [];
+
+    async function request(path, options) {
+      const response = await fetch(path, options);
+      const data = await response.json();
+      if (!response.ok) {
+        const detail = data.detail;
+        const error = new Error((typeof detail === "string" ? detail : detail?.message) || "请求失败。");
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }
+    function make(tag, text) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+    function appendCell(row, value, className) {
+      const cell = make("td");
+      if (value instanceof Node) cell.append(value);
+      else cell.textContent = value ?? "—";
+      if (className) cell.className = className;
+      row.append(cell);
+      return cell;
+    }
+    function safeLink(label, target) {
+      try {
+        const url = new URL(target, location.origin);
+        if (!["http:", "https:"].includes(url.protocol)) return make("span", label);
+        const link = make("a", label);
+        link.href = url.href;
+        if (url.origin !== location.origin) {
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        }
+        return link;
+      } catch {
+        return make("span", label);
+      }
+    }
+    function startButton(batch) {
+      const running = batch.status === "running";
+      const completed = batch.status === "completed";
+      const caption = (running || starting.has(batch.id)) ? "运行中" : completed ? "已完成" :
+        batch.status === "pending" ? "开始评测" : "重跑异常项";
+      const button = make("button", caption);
+      button.disabled = running || completed || starting.has(batch.id);
+      button.addEventListener("click", async () => {
+        if (button.disabled || starting.has(batch.id)) return;
+        starting.add(batch.id);
+        button.disabled = true;
+        button.textContent = "正在开始…";
+        el("page-status").textContent = "";
+        try {
+          await request(`/api/experiments/${encodeURIComponent(batch.id)}/start`, {method: "POST"});
+        } catch (error) {
+          if (pollTimer !== null) el("page-status").textContent = error.message;
+        } finally {
+          // A poll sent before the POST completed can still return the previous status.
+          await refreshing;
+          starting.delete(batch.id);
+          await refresh();
+        }
+      });
+      return button;
+    }
+    function renderBatches(batches) {
+      const rows = batches.map(batch => {
+        const row = make("tr");
+        const shortId = batch.id.slice(0, 8);
+        const batchLink = safeLink(batch.name || shortId, `/experiments/${encodeURIComponent(batch.id)}`);
+        const batchCell = appendCell(row, batchLink);
+        if (batch.name) {
+          const id = make("div", shortId);
+          id.className = "small";
+          batchCell.append(id);
+        }
+        appendCell(row, batch.dataset_name);
+        appendCell(row, stateName[batch.status], "nowrap");
+        appendCell(row, `${batch.scored_count} / ${batch.case_count}`, "nowrap");
+        appendCell(row, new Date(batch.created_at).toLocaleString(), "small");
+        appendCell(row, startButton(batch), "nowrap");
+        return row;
+      });
+      if (!rows.length) {
+        const row = make("tr");
+        appendCell(row, "还没有评测批次。").colSpan = 6;
+        rows.push(row);
+      }
+      el("batch-rows").replaceChildren(...rows);
+    }
+    function renderDetail(batch) {
+      const shortId = batch.id.slice(0, 8);
+      el("detail-name").textContent = `${batch.name || `批次 ${shortId}`} · ${stateName[batch.status]}`;
+      el("detail-action").replaceChildren(startButton(batch));
+      const metadata = [batch.dataset_name, `数据版本 ${batch.dataset_version}`, batch.base_url];
+      if (batch.name) metadata.unshift(`批次 ${shortId}`);
+      el("detail-meta").textContent = metadata.join(" · ");
+      el("detail-description").textContent = batch.description ?? "";
+      el("detail-description").hidden = !batch.description;
+      el("rounds").replaceChildren(...batch.langfuse_runs.map(run => {
+        const li = make("li", `第 ${run.round_no} 轮 · ${run.case_count} 条 Case · `);
+        if (run.experiment_url) li.append(safeLink("在 Langfuse 查看", run.experiment_url));
+        else li.append(make("span", run.finished_at ? "暂无 Langfuse 链接" : "等待 Langfuse 结果"));
+        if (run.error) li.append(make("span", ` · ${run.error}`));
+        return li;
+      }));
+      el("item-rows").replaceChildren(...batch.items.map(item => {
+        const row = make("tr");
+        const result = item.scores.swebench_resolved?.value ?? item.scores.swe_marathon_resolved?.value;
+        appendCell(row, item.instance_id);
+        appendCell(row, `${stateName[item.status]} · ${stageName[item.stage] ?? item.stage}`);
+        appendCell(row, result === undefined ? "—" : result ? "通过" : "未通过", result === true ? "ok" : "");
+        appendCell(row, item.round_no, "nowrap");
+        appendCell(row, item.session_id ? `${item.session_id} / ${item.task_id ?? "—"}` : "—");
+        const logs = make("div");
+        if (item.trace_url) logs.append(safeLink("Trace", item.trace_url));
+        if (item.error) {
+          const error = make("div", item.error);
+          error.className = "error";
+          logs.append(error);
+        }
+        if (item.finished_at) logs.append(make("div", new Date(item.finished_at).toLocaleString()));
+        appendCell(row, logs, "small");
+        return row;
+      }));
+    }
+    let refreshing = null;
+    function refresh() {
+      if (pollTimer === null) return;
+      if (refreshing) return refreshing;
+      const path = detailId ? `/api/experiments/${encodeURIComponent(detailId)}` : "/api/experiments";
+      refreshing = request(path, {cache: "no-store"})
+        .then(detailId ? renderDetail : renderBatches)
+        .catch(error => {
+          const status = el("page-status");
+          if (detailId && error.status === 404) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            el("batch-detail").hidden = true;
+            status.replaceChildren(error.message, " ", safeLink("返回评测列表", "/experiments"));
+          } else {
+            status.textContent = error.message;
+          }
+        })
+        .finally(() => { refreshing = null; });
+      return refreshing;
+    }
+    function visibleCases() {
+      const search = el("case-search").value.trim().toLowerCase();
+      return cases.filter(item => item.instance_id.toLowerCase().includes(search));
+    }
+    function selectedChanged(visible = visibleCases()) {
+      const runnable = cases.filter(item => item.runnable !== false);
+      const visibleRunnable = visible.filter(item => item.runnable !== false);
+      el("selection").textContent = `选择 Dataset Item（已选 ${selected.size} 条）`;
+      el("submit").disabled = selected.size === 0;
+      el("toggle-all").disabled = !runnable.length;
+      el("toggle-all").textContent = runnable.length && selected.size === runnable.length ? "取消全选" : "全选";
+      const filtered = el("toggle-visible");
+      filtered.hidden = !el("case-search").value.trim();
+      filtered.disabled = !visibleRunnable.length;
+      filtered.textContent = visibleRunnable.length && visibleRunnable.every(item => selected.has(item.id))
+        ? "取消选择筛选结果" : "全选筛选结果";
+    }
+    function renderCases() {
+      const visible = visibleCases();
+      el("case-options").replaceChildren(...visible.map(item => {
+        const label = make("label");
+        const input = make("input");
+        input.type = "checkbox";
+        input.disabled = item.runnable === false;
+        input.checked = selected.has(item.id);
+        input.addEventListener("change", () => {
+          if (input.checked) selected.add(item.id);
+          else selected.delete(item.id);
+          selectedChanged(visible);
+        });
+        const caseId = make("span", item.instance_id);
+        caseId.className = "case-id";
+        label.append(input, caseId);
+        if (item.difficulty) {
+          const badge = make("span", item.difficulty);
+          badge.className = `difficulty difficulty-${item.difficulty}`;
+          label.append(badge);
+        }
+        if (input.disabled) label.append(make("span", "暂不支持本地执行"));
+        return label;
+      }));
+      if (!visible.length) el("case-options").append(make("p", "没有匹配的 Case。"));
+      selectedChanged(visible);
+    }
+    function toggleSelection(items) {
+      const runnable = items.filter(item => item.runnable !== false);
+      const clear = runnable.every(item => selected.has(item.id));
+      for (const item of runnable) {
+        if (clear) selected.delete(item.id);
+        else selected.add(item.id);
+      }
+      renderCases();
+    }
+    async function loadDatasets() {
+      try {
+        const datasets = await request("/api/datasets");
+        for (const dataset of datasets) {
+          const option = make("option", dataset.name);
+          option.value = dataset.name;
+          el("datasets").append(option);
+        }
+      } catch (error) {
+        el("form-status").textContent = error.message;
+      }
+    }
+    let selectionRequest = 0;
+    el("datasets").addEventListener("change", async () => {
+      const sequence = ++selectionRequest;
+      selected.clear();
+      cases = [];
+      el("case-picker").hidden = true;
+      el("case-search").value = "";
+      selectedChanged();
+      const dataset = el("datasets").value;
+      el("form-status").textContent = dataset ? "正在读取 Case…" : "";
+      if (!dataset) return;
+      try {
+        const items = await request(`/api/dataset-items?dataset_name=${encodeURIComponent(dataset)}`);
+        if (sequence !== selectionRequest) return;
+        cases = items;
+        el("case-picker").hidden = false;
+        el("case-picker").open = true;
+        el("form-status").textContent = "";
+        renderCases();
+      } catch (error) {
+        if (sequence === selectionRequest) el("form-status").textContent = error.message;
+      }
+    });
+    el("case-search").addEventListener("input", renderCases);
+    el("toggle-all").addEventListener("click", () => toggleSelection(cases));
+    el("toggle-visible").addEventListener("click", () => toggleSelection(visibleCases()));
+    el("new-batch").addEventListener("submit", async event => {
+      event.preventDefault();
+      el("submit").disabled = true;
+      try {
+        const batch = await request("/api/experiments", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            name: el("batch-name").value, description: el("batch-description").value,
+            dataset_name: el("datasets").value, dataset_item_ids: [...selected],
+            base_url: el("base-url").value,
+          }),
+        });
+        location.href = `/experiments/${encodeURIComponent(batch.id)}`;
+      } catch (error) {
+        el("form-status").textContent = error.message;
+        selectedChanged();
+      }
+    });
+    el(detailId ? "batch-detail" : "batch-list").hidden = false;
+    if (detailId) el("page-title").textContent = "评测批次详情";
+    else loadDatasets();
+    let pollTimer = setInterval(refresh, 2200);
+    refresh();
+  </script>
+</body>
+</html>
